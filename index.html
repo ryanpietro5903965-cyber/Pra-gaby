@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+<title>Gaby — mensagem</title>
+<meta name="description" content="Mensagem simples e sincera pra Gaby — mobile." />
+<style>
+  :root{
+    --bg1:#000000;
+    --bg2:#0b0b0b;
+    --text:#ffffff;
+    --muted:rgba(255,255,255,0.85);
+    --card-bg: rgba(255,255,255,0.02);
+    --radius:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, Roboto, Arial, "Helvetica Neue";
+    background: linear-gradient(180deg,var(--bg1),var(--bg2));
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+    -moz-osx-font-smoothing:grayscale;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:20px;
+    overflow:hidden;
+  }
+
+  /* canvas for subtle dots */
+  #bgCanvas{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;pointer-events:none}
+
+  .card{
+    position:relative;
+    z-index:2;
+    width:100%;
+    max-width:480px;
+    background:var(--card-bg);
+    border-radius:var(--radius);
+    padding:22px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.02);
+    text-align:center;
+  }
+
+  .title{
+    font-size:28px;
+    font-weight:700;
+    letter-spacing:0.2px;
+    color:var(--text);
+  }
+
+  .subtitle{
+    margin-top:6px;
+    font-size:14px;
+    color:var(--muted);
+    opacity:0.95;
+  }
+
+  .text{
+    margin-top:18px;
+    font-size:18px;
+    line-height:1.6;
+    min-height:160px;
+    padding:0 6px;
+    color:var(--muted);
+    transition:opacity .28s ease, transform .28s ease;
+    -webkit-user-select:none;
+    user-select:none;
+  }
+
+  .btnArea{margin-top:18px;display:flex;justify-content:center;gap:12px;align-items:center}
+  .touch{
+    width:110px;height:110px;border-radius:999px;display:flex;align-items:center;justify-content:center;
+    background:transparent;border:2px solid rgba(255,255,255,0.08);cursor:pointer;
+    transition:transform .12s, box-shadow .12s;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    user-select:none;
+  }
+  .touch:active{transform:scale(.96)}
+  .touchEmoji{font-size:48px;color:var(--text)}
+
+  .fade{opacity:0; transform:translateY(8px)}
+  .big{font-size:22px;font-weight:700;color:var(--text)}
+
+  /* confetti hearts (white) */
+  .confetti{position:fixed;pointer-events:none;font-size:18px;z-index:4;animation:fall 3s linear forwards}
+  @keyframes fall{to{transform:translateY(110vh) rotate(30deg);opacity:0}}
+
+  /* accessibility + responsive */
+  @media (min-width:768px){
+    .title{font-size:34px}
+    .text{font-size:20px}
+    .touch{width:124px;height:124px}
+    .touchEmoji{font-size:56px}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="bgCanvas" aria-hidden="true"></canvas>
+
+<div class="card" role="main" aria-labelledby="h">
+  <div id="h" class="title">gaby</div>
+  <div class="subtitle">uma mensagem só pra você</div>
+
+  <div id="text" class="text">(toque no círculo)</div>
+
+  <div class="btnArea">
+    <div id="touch" class="touch" role="button" aria-pressed="false" aria-label="toque para avançar">
+      <div class="touchEmoji"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ===== content (do jeito que você pediu) ===== */
+const verses = [
+"oi gaby",
+"eu sei que a gente nem conversa tanto assim",
+"mas eu gosto quando a gente conversa",
+"às vezes eu fico meio sem assunto",
+"ou não sei muito puxar conversa",
+"mas eu queria continuar falando com você",
+"não sei se você percebe",
+"mas você é uma pessoa bem legal",
+"e eu gosto de trocar ideia com você, mesmo que seja pouco",
+"já teve um tempo que eu gostava de você",
+"mas hoje eu tô namorando",
+"e tá tudo tranquilo quanto a isso",
+"eu só queria continuar tendo você por perto",
+"mesmo que seja em conversas aleatórias",
+"ou só mandando meme do nada",
+"não some não"
+];
+
+/* ===== UI refs ===== */
+let idx = -1;
+let finalStage = 0;
+const textEl = document.getElementById('text');
+const touch = document.getElementById('touch');
+
+/* ===== small click sound ===== */
+let audioCtx;
+function clickSound(freq=700, time=0.06){
+  try{
+    if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    g.gain.value = 0.0001;
+    o.connect(g);
+    g.connect(audioCtx.destination);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + time);
+    o.stop(audioCtx.currentTime + time + 0.01);
+  }catch(e){}
+}
+
+/* ===== particles background (subtle white dots) ===== */
+const canvas = document.getElementById('bgCanvas');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = innerWidth;
+let H = canvas.height = innerHeight;
+window.addEventListener('resize', ()=>{ W=canvas.width=innerWidth; H=canvas.height=innerHeight; init(); });
+
+let dots = [];
+function init(){
+  dots = [];
+  const count = Math.max(18, Math.round((W*H)/120000));
+  for(let i=0;i<count;i++){
+    dots.push({
+      x: Math.random()*W,
+      y: Math.random()*H,
+      r: Math.random()*1.4 + 0.6,
+      vx: (Math.random()-0.5)*0.25,
+      vy: (Math.random()-0.5)*0.25,
+      a: Math.random()*0.6 + 0.05
+    });
+  }
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  for(const d of dots){
+    d.x += d.vx; d.y += d.vy;
+    if(d.x < -10) d.x = W+10;
+    if(d.x > W+10) d.x = -10;
+    if(d.y < -10) d.y = H+10;
+    if(d.y > H+10) d.y = -10;
+    ctx.beginPath();
+    ctx.fillStyle = `rgba(255,255,255,${d.a*0.04})`;
+    ctx.arc(d.x, d.y, d.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+  requestAnimationFrame(draw);
+}
+init();
+draw();
+
+/* ===== confetti (white hearts) ===== */
+function spawnConfetti(num=30){
+  for(let i=0;i<num;i++){
+    const el = document.createElement('div');
+    el.className = 'confetti';
+    el.style.left = (Math.random()*88 + 6)+'vw';
+    el.style.top = '-6vh';
+    el.style.fontSize = (12 + Math.random()*18) + 'px';
+    el.textContent = '';
+    document.body.appendChild(el);
+    setTimeout(()=> el.remove(), 3400);
+  }
+}
+
+/* ===== vibration helper ===== */
+function vibrate(ms=50){
+  try{ if(navigator.vibrate) navigator.vibrate(ms); }catch(e){}
+}
+
+/* ===== reveal logic (touch or text click) ===== */
+function advance(){
+  clickSound(620, 0.05);
+  textEl.classList.add('fade');
+  setTimeout(()=>{
+    if(idx < verses.length - 1){
+      idx++;
+      textEl.innerText = verses[idx];
+    } else {
+      // final step: show thank you / final line bigger and confetti
+      if(finalStage === 0){
+        textEl.innerText = "não some não";
+        textEl.classList.add('big');
+        // small celebration: confetti + vibra
+        spawnConfetti(28);
+        vibrate(60);
+        clickSound(880, 0.12);
+        finalStage++;
+      } else {
+        // do nothing or optionally loop disabled
+        // prevent further interaction
+        touch.removeEventListener('click', advance);
+        touch.setAttribute('aria-pressed','true');
+      }
+    }
+    textEl.classList.remove('fade');
+  },180);
+}
+
+/* attach handlers */
+touch.addEventListener('click', advance);
+textEl.addEventListener('click', advance); // bigger tap area
+document.addEventListener('touchstart', function(){}, {passive:true});
+</script>
+
+</body>
+</html>
